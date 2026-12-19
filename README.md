@@ -189,6 +189,11 @@ Para acessar as rotas protegidas:
 
 No Swagger, utilize o botão Authorize para autenticar as requisições.
 
+Os tokens de acesso expiram após 30 minutos. Cada token registra o horário
+original do login; renovações sucessivas preservam esse horário e são aceitas
+somente antes de completar oito horas desde o login. A partir do limite, a
+renovação retorna HTTP 401 e é necessário autenticar novamente.
+
 ## Estados das tarefas
 
 - `rascunho`
@@ -242,15 +247,13 @@ TEST_DATABASE=postgres uv run task test
 
 ### Resultados
 
-- 34 testes automatizados aprovados com SQLite.
+- 40 testes automatizados aprovados com SQLite.
 - 99% de cobertura total (`database.py`: 78%; demais módulos: 100%).
-- Comando completo `uv run task test`: 34,178 s com engine por teste e
-  32,437 s com engine de sessão. O pytest reportou, respectivamente, 18,01 s
-  e 16,42 s. Ambas as medições usaram a mesma bateria e SQLite em memória.
-- Validação automatizada com SQLite e PostgreSQL.
-- A validação de Docker Compose desta versão depende do job `docker` do GitHub
-  Actions; ela ainda precisa ser executada para estas alterações locais,
-  porque Docker Desktop não está disponível.
+- Com a mesma bateria e SQLite em memória, o pytest levou 36,03 s com engine
+  por teste e 36,07 s com engine de sessão.
+- O commit publicado `b649f3b` passou nos três jobs do GitHub Actions (SQLite,
+  PostgreSQL e Docker Compose). Alterações locais posteriores ainda precisam
+  ser enviadas para uma nova execução da CI.
 
 O relatório HTML de cobertura é gerado em `htmlcov/index.html`.
 
