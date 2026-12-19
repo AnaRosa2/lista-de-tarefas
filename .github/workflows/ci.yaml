@@ -14,6 +14,14 @@ jobs:
   testes:
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        banco: [sqlite, postgres]
+
+    env:
+      TEST_DATABASE: ${{ matrix.banco }}
+
     steps:
       - name: Baixar repositorio
         uses: actions/checkout@v4
@@ -28,8 +36,7 @@ jobs:
         run: uv sync --locked
 
       - name: Configurar ambiente
-        run: |
-          cp .env.example .env
+        run: cp .env.example .env
 
       - name: Executar testes
         run: uv run task test

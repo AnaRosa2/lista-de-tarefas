@@ -1,22 +1,44 @@
+import os
 from http import HTTPStatus
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
+from testcontainers.postgres import PostgresContainer
 
 from app.database import get_db
 from app.main import app
 from app.models import Base
 
 
-@pytest.fixture
-def client():
-    engine = create_async_engine(
-        'sqlite+aiosqlite:///:memory:',
-        poolclass=StaticPool,
+@pytest.fixture(scope='session')
+def database_url():
+    if os.getenv('TEST_DATABASE') == 'postgres':
+        with PostgresContainer(
+            'postgres:15',
+            driver='psycopg',
+        ) as postgres:
+            yield postgres.get_connection_url()
+    else:
+        yield 'sqlite+aiosqlite:///:memory:'
+
+
+@pytest.fixture(scope='session')
+def engine(database_url):
+    if database_url.startswith('sqlite'):
+        pool = StaticPool
+    else:
+        pool = NullPool
+
+    return create_async_engine(
+        database_url,
+        poolclass=pool,
     )
 
+
+@pytest.fixture
+def client(engine):
     async def override_get_db():
         async with AsyncSession(
             engine, expire_on_commit=False
@@ -27,6 +49,12 @@ def client():
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
 
+    async def limpar_banco():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+
+        await engine.dispose()
+
     app.dependency_overrides[get_db] = override_get_db
 
     try:
@@ -35,7 +63,7 @@ def client():
             try:
                 yield test_client
             finally:
-                test_client.portal.call(engine.dispose)
+                test_client.portal.call(limpar_banco)
     finally:
         app.dependency_overrides.clear()
 
