@@ -59,6 +59,9 @@ lista-de-tarefas/
 │   ├── models.py
 │   ├── schemas.py
 │   └── security.py
+├── experiments/
+│   ├── async_app.py
+│   └── benchmark.py
 ├── migrations/
 ├── tests/
 ├── .dockerignore
@@ -138,7 +141,10 @@ Construa e inicie os contêineres:
 docker compose up -d --build
 ```
 
-As migrações são aplicadas automaticamente durante a inicialização da API.
+O Dockerfile tem dois estágios: `builder` instala as dependências com uv e
+`runtime` recebe apenas o ambiente virtual e os arquivos necessários para
+executar a aplicação. O uv não é incluído na imagem final. As migrações são
+aplicadas automaticamente durante a inicialização da API.
 
 O banco de dados utiliza um volume persistente e um healthcheck para verificar sua disponibilidade.
 
@@ -163,6 +169,7 @@ Após iniciar a aplicação, acesse:
 | GET | / | Rota principal |
 | POST | /usuarios/ | Cadastrar usuário |
 | GET | /usuarios/ | Listar usuários |
+| GET | /usuarios/me | Consultar o usuário autenticado |
 | PUT | /usuarios/{usuario_id} | Atualizar usuário |
 | DELETE | /usuarios/{usuario_id} | Excluir usuário |
 | POST | /auth/token | Obter token de acesso |
@@ -198,6 +205,25 @@ Execute os testes com SQLite em memória:
 uv run task test
 ```
 
+As fixtures usam Factory Boy para gerar usuários e Freezegun para testar a
+expiração controlada de tokens.
+
+O mecanismo padrão cria uma engine por teste. Para repetir a mesma bateria
+usando uma engine com escopo de sessão (mantendo a criação e remoção das tabelas
+em cada teste), no PowerShell:
+
+```powershell
+$env:TEST_ENGINE_SCOPE = "session"
+uv run task test
+Remove-Item Env:TEST_ENGINE_SCOPE
+```
+
+No Linux ou macOS:
+
+```bash
+TEST_ENGINE_SCOPE=session uv run task test
+```
+
 Para executar os testes com PostgreSQL e Testcontainers, é necessário ter o Docker em funcionamento.
 
 No Windows PowerShell:
@@ -216,12 +242,45 @@ TEST_DATABASE=postgres uv run task test
 
 ### Resultados
 
-- 22 testes automatizados aprovados.
-- 96% de cobertura de código na execução local.
+- 34 testes automatizados aprovados com SQLite.
+- 99% de cobertura total (`database.py`: 78%; demais módulos: 100%).
+- Comando completo `uv run task test`: 34,178 s com engine por teste e
+  32,437 s com engine de sessão. O pytest reportou, respectivamente, 18,01 s
+  e 16,42 s. Ambas as medições usaram a mesma bateria e SQLite em memória.
 - Validação automatizada com SQLite e PostgreSQL.
-- Validação da construção e execução dos contêineres.
+- A validação de Docker Compose desta versão depende do job `docker` do GitHub
+  Actions; ela ainda precisa ser executada para estas alterações locais,
+  porque Docker Desktop não está disponível.
 
 O relatório HTML de cobertura é gerado em `htmlcov/index.html`.
+
+### Experimento de concorrência assíncrona
+
+O experimento é isolado em `experiments/` e não adiciona rotas à API principal.
+Execute 200 requisições concorrentes por cenário com:
+
+```bash
+uv run python -m experiments.benchmark --requests 200 --timeout 300
+```
+
+Resultados medidos localmente (segundos; 200 respostas HTTP 200 em cada caso,
+nenhum erro; Python 3.14.2, Windows, ASGI em memória):
+
+| Cenário | Tempo |
+| --- | ---: |
+| `def` com `time.sleep(1)` | 6,606 s |
+| `async def` com `await asyncio.sleep(1)` | 1,267 s |
+| `async def` com `time.sleep(1)` bloqueante | 202,024 s |
+| `async def` com `await run_in_threadpool(time.sleep, 1)` | 5,531 s |
+
+Uma função `def` de rota é executada pelo FastAPI em uma threadpool, liberando
+o event loop para outras requisições; por isso seu resultado se aproxima do
+caso com threadpool explícita. `asyncio.sleep` suspende a coroutine sem
+bloquear o event loop, permitindo sobrepor a espera das 200 requisições.
+Já `time.sleep` dentro de uma rota `async def` bloqueia o event loop durante
+cada segundo, serializando o processamento e levando aproximadamente 200 s.
+O experimento usa transporte ASGI em memória, então os tempos não incluem
+latência de rede nem inicialização de servidor.
 
 ## Qualidade de código
 

@@ -1,6 +1,7 @@
 import os
 from http import HTTPStatus
 
+import factory
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -9,7 +10,25 @@ from testcontainers.postgres import PostgresContainer
 
 from app.database import get_db
 from app.main import app
-from app.models import Base
+from app.models import Base, Usuario
+from app.security import get_password_hash
+
+ENGINE_SCOPE = (
+    'session' if os.getenv('TEST_ENGINE_SCOPE') == 'session' else 'function'
+)
+
+
+class UsuarioFactory(factory.Factory):
+    class Meta:
+        model = Usuario
+
+    nome = factory.Faker('name')
+    email = factory.Sequence(
+        lambda n: f'usuario{n}@example.com'
+    )
+    senha_hash = factory.LazyFunction(
+        lambda: get_password_hash('Teste123456')
+    )
 
 
 @pytest.fixture(scope='session')
@@ -24,7 +43,7 @@ def database_url():
         yield 'sqlite+aiosqlite:///:memory:'
 
 
-@pytest.fixture(scope='session')
+@pytest.fixture(scope=ENGINE_SCOPE)
 def engine(database_url):
     if database_url.startswith('sqlite'):
         pool = StaticPool
@@ -81,6 +100,23 @@ def usuario(client):
     assert response.status_code == HTTPStatus.CREATED
 
     return dados
+
+
+@pytest.fixture
+def outro_usuario(client, engine):
+    novo_usuario = UsuarioFactory()
+
+    async def salvar():
+        async with AsyncSession(
+            engine, expire_on_commit=False
+        ) as session:
+            session.add(novo_usuario)
+            await session.commit()
+            await session.refresh(novo_usuario)
+
+    client.portal.call(salvar)
+
+    return novo_usuario
 
 
 @pytest.fixture

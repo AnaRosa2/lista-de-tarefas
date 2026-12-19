@@ -2,6 +2,7 @@ from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 
@@ -22,8 +23,10 @@ async def login(form_data: OAuth2Form, db: SessionDep):
         select(Usuario).where(Usuario.email == form_data.username)
     )
 
-    if not usuario or not verify_password(
-        form_data.password, usuario.senha_hash
+    if not usuario or not await run_in_threadpool(
+        verify_password,
+        form_data.password,
+        usuario.senha_hash,
     ):
         raise HTTPException(
             status_code=HTTPStatus.UNAUTHORIZED,
