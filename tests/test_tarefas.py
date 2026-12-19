@@ -27,7 +27,7 @@ def test_filtrar_tarefas(client, headers, tarefa):
     response = client.get(
         "/tarefas/",
         params={
-            "titulo": "Estudar",
+            "titulo": "fastapi",
             "descricao": "prova",
             "estado": "a_fazer",
         },

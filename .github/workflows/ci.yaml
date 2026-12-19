@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Configurar Python
+        run: uv python install 3.14
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      - name: Configurar ambiente
+        run: |
+          cp .env.example .env
+
+      - name: Executar testes
+        run: uv run task test
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar ambiente
+        run: |
+          cat > .env <<'EOF'
+          DATABASE_URL=postgresql+psycopg://postgres:teste123@localhost:5432/lista_de_tarefas
+          SECRET_KEY=chave-descartavel-exclusiva-para-testes-ci
+          ALGORITHM=HS256
+          ACCESS_TOKEN_EXPIRE_MINUTES=30
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=teste123
+          POSTGRES_DB=lista_de_tarefas
+          EOF
+
+      - name: Construir e iniciar conteineres
+        run: docker compose up -d --build
+
+      - name: Verificar API
+        run: |
+          curl --fail --retry 30 --retry-delay 3 \
+            --retry-all-errors \
+            http://localhost:8000/docs
+
+          curl --fail http://localhost:8000/openapi.json
+
+      - name: Verificar cadastro de usuario
+        run: |
+          curl --fail \
+            -X POST http://localhost:8000/usuarios/ \
+            -H "Content-Type: application/json" \
+            -d '{"nome":"Usuario CI","email":"ci@example.com","senha":"Teste123456"}'
+
+      - name: Exibir logs
+        if: always()
+        run: docker compose logs
+
+      - name: Encerrar conteineres
+        if: always()
+        run: docker compose down -v

@@ -1,4 +1,4 @@
-from http import HTTPStatus
+﻿from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -55,10 +55,10 @@ async def listar_tarefas(
     query = select(Tarefa).where(Tarefa.usuario_id == usuario.id)
 
     if filtro.titulo is not None:
-        query = query.where(Tarefa.titulo.contains(filtro.titulo))
+        query = query.where(Tarefa.titulo.icontains(filtro.titulo))
 
     if filtro.descricao is not None:
-        query = query.where(Tarefa.descricao.contains(filtro.descricao))
+        query = query.where(Tarefa.descricao.icontains(filtro.descricao))
 
     if filtro.estado is not None:
         query = query.where(Tarefa.estado == filtro.estado)
